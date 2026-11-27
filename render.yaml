@@ -2,8 +2,12 @@
   - type: web
     name: beautytrend-api
     runtime: python
-    buildCommand: ""
+    buildCommand: pip install -r backend/requirements.txt
     startCommand: python backend/server.py
     envVars:
+      - key: DATABASE_URL
+        sync: false
       - key: CORS_ORIGINS
         sync: false
+
+

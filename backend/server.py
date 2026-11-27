@@ -1,4 +1,4 @@
-﻿"""Dependency-free JSON API for the BeautyTrend CSV and XLSX datasets."""
+﻿"""JSON API backed by PostgreSQL or the project CSV/XLSX dataset."""
 from __future__ import annotations
 
 import csv
@@ -16,6 +16,29 @@ from urllib.parse import parse_qs, urlparse
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_local_env():
+    """Load local Neon variables without overriding the hosting environment."""
+    for env_path in (ROOT / ".env", ROOT / ".env.local"):
+        if not env_path.is_file():
+            continue
+        for line in env_path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[7:].lstrip()
+            key, separator, value = line.partition("=")
+            key = key.strip()
+            value = value.strip()
+            if separator and key and key not in os.environ:
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                os.environ[key] = value
+
+
+load_local_env()
 DATA_DIR = Path(os.environ.get("DATASET_DIR", ROOT / "dataset"))
 PORT = int(os.environ.get("PORT", "8000"))
 FILES = {
@@ -134,34 +157,64 @@ def lookup(row, *candidates):
     return None
 
 
+def load_source_data():
+    """Parse and normalize the source CSV/XLSX files for database import or local fallback."""
+    result = []
+    for country, filename in FILES.items():
+        path = DATA_DIR / filename
+        if not path.exists():
+            raise FileNotFoundError(f"Dataset file not found: {path}")
+        records = read_xlsx(path) if path.suffix.lower() == ".xlsx" else csv.DictReader(path.open(encoding="utf-8-sig", newline=""))
+        for source in records:
+            product = str(lookup(source, "Product_Name", "Product Name", "Product") or "").strip()
+            date = parse_date(lookup(source, "Date", "Effective Date"), country)
+            if not product or date is None:
+                continue
+            result.append({
+                "country": country, "date": date, "product": product,
+                "brand": lookup(source, "Brand") or None,
+                "category": str(lookup(source, "Subcategory", "Category") or "Uncategorized").strip() or "Uncategorized",
+                "price": number(lookup(source, "Price_USD", "Price", "Price USD")),
+                "units_sold": number(lookup(source, "Units_Sold", "unit_sold", "Units Sold")),
+                "quantity": number(lookup(source, "quantity", "Quantity")),
+            })
+    return result
+
+
 def load_data():
+    """Load normalized rows from PostgreSQL when configured, otherwise source files."""
     global DATA
     with DATA_LOCK:
         if DATA is not None:
             return DATA
-        result = []
-        for country, filename in FILES.items():
-            path = DATA_DIR / filename
-            if not path.exists():
-                raise FileNotFoundError(f"Dataset file not found: {path}")
-            records = read_xlsx(path) if path.suffix.lower() == ".xlsx" else csv.DictReader(path.open(encoding="utf-8-sig", newline=""))
-            for source in records:
-                product = str(lookup(source, "Product_Name", "Product Name", "Product") or "").strip()
-                date = parse_date(lookup(source, "Date", "Effective Date"), country)
-                if not product or date is None:
-                    continue
-                result.append({
-                    "country": country, "date": date, "product": product,
-                    "brand": lookup(source, "Brand") or None,
-                    "category": str(lookup(source, "Subcategory", "Category") or "Uncategorized").strip() or "Uncategorized",
-                    "price": number(lookup(source, "Price_USD", "Price", "Price USD")),
-                    "units_sold": number(lookup(source, "Units_Sold", "unit_sold", "Units Sold")),
-                    "quantity": number(lookup(source, "quantity", "Quantity")),
-                })
-        DATA = result
+        database_url = os.environ.get("DATABASE_URL")
+        if not database_url:
+            DATA = load_source_data()
+            return DATA
+
+        try:
+            import psycopg
+        except ImportError as error:
+            raise RuntimeError("DATABASE_URL is set but psycopg is missing. Install backend/requirements.txt.") from error
+
+        with psycopg.connect(database_url) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT country, date, product, brand, category, price, units_sold, quantity "
+                    "FROM beauty_sales ORDER BY id"
+                )
+                DATA = [
+                    {
+                        "country": row[0], "date": row[1], "product": row[2], "brand": row[3],
+                        "category": row[4], "price": float(row[5]) if row[5] is not None else None,
+                        "units_sold": float(row[6]) if row[6] is not None else None,
+                        "quantity": float(row[7]) if row[7] is not None else None,
+                    }
+                    for row in cursor.fetchall()
+                ]
+        if not DATA:
+            raise RuntimeError("PostgreSQL table beauty_sales is empty. Run python import_dataset.py first.")
         return DATA
-
-
 def filtered(query):
     rows = load_data()
     country = query.get("country", [None])[0]
@@ -455,6 +508,9 @@ if __name__ == "__main__":
     print(f"BeautyTrend API ready at http://localhost:{PORT}", flush=True)
     print(f"Dataset folder: {DATA_DIR}", flush=True)
     server.serve_forever()
+
+
+
 
 
 

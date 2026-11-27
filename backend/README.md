@@ -1,41 +1,47 @@
-﻿# BeautyTrend backend (Python standard library only)
+﻿# BeautyTrend backend
 
-This API requires no FastAPI, pandas, Node.js, or third-party Python packages. It reads the project's CSV/XLSX data, normalizes country-specific column names, and serves JSON for charts and summaries.
+The API can load its normalized data from PostgreSQL for hosting. The original CSV/XLSX files remain the import source. Without `DATABASE_URL`, local development continues to read those files directly.
 
-## Run locally on Windows
+## PostgreSQL setup
 
-Open PowerShell in this `backend` folder. Run:
+1. Create a PostgreSQL database with your provider (for example, Neon, Supabase, or a local PostgreSQL server).
+2. Open PowerShell in this `backend` folder and install the driver:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+3. In the project root, run `neon env pull` if `neon deploy` has not already pulled the variables. The backend and importer read `DATABASE_URL` from the root `.env` or `.env.local` automatically. The API uses the pooled URL; the importer prefers `DATABASE_URL_UNPOOLED` for bulk loading. These files are ignored by Git.
+
+To set the connection manually instead, keep it private and do not put it in frontend code or commit it to Git:
+
+```powershell
+$env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require"
+```
+
+4. Import or replace the database contents from the project-level `dataset` folder:
+
+```powershell
+python import_dataset.py
+```
+
+The import creates the `beauty_sales` table and indexes, then replaces its rows with the normalized dataset.
+
+5. Start the API with the same connection variable in that PowerShell session:
 
 ```powershell
 python server.py
 ```
 
-You do not need to activate a virtual environment or install packages. Open `http://localhost:8000/api/health`; the first dataset endpoint may take a little time while the larger workbooks load.
+Check `http://localhost:8000/api/health`. Existing `/api/...` routes and response shapes remain compatible with the frontend.
 
-## Endpoints
+## Local CSV fallback
 
-- `GET /api/health`
-- `GET /api/countries`
-- `GET /api/summary?country=Malaysia`
-- `GET /api/products?country=Thailand&category=Skincare&search=serum&limit=100&offset=0`
-- `GET /api/categories?country=Singapore`
-- `GET /api/series?country=South%20Korea&product=Product%20Name&interval=month`
+If `DATABASE_URL` is not set, run `python server.py` as before. The API reads the CSV/XLSX files from the project-level `dataset` directory. On hosted deployment, set `DATABASE_URL` in the service's secret/environment settings and install `requirements.txt`; deploy the backend and keep the database connection string private.
 
-`/api/products` returns grouped sales totals and average prices. `/api/series` returns day, month, or year chart points. Country names: `South Korea`, `Malaysia`, `Singapore`, and `Thailand`.
+## Dataset and API notes
 
-If the frontend runs from another origin, set `CORS_ORIGINS` to comma-separated frontend origins. `DATASET_DIR` can point to a different folder containing the source files.
+The backend loads normalized rows once when it starts or handles its first dataset request. PostgreSQL replaces the CSV/XLSX files as the hosted data source; the existing Python aggregation code and frontend API contracts are retained. For a larger dataset or heavier traffic, the next optimization would be to move filtering and aggregation into SQL queries rather than loading all rows into application memory.
 
-## Hosting
+`DATASET_DIR` can point to another source folder for importing. `PORT` controls the HTTP port. If the frontend uses another origin, set `CORS_ORIGINS` to comma-separated allowed frontend origins.
 
-Use a Python 3 web service. Build/install command: none. Start command: `python backend/server.py` (or `python server.py` if the service root is the `backend` directory). Include the project-level `dataset/` directory with the backend. Set `PORT` and `CORS_ORIGINS` in the hosting service environment.
-
-## Connect the frontend
-
-For local development, start the backend first with `python server.py`. The Vite development server proxies `/api` requests to `http://127.0.0.1:8000` automatically. Start the existing React app from `Frontend` with `npm install` and `npm run dev`. For a separately hosted frontend, set `VITE_API_URL` to the deployed API base URL when building, and set the API's `CORS_ORIGINS` to the frontend origin.
-
-For production, build the frontend with `VITE_API_URL` set to the deployed backend URL. The backend's `CORS_ORIGINS` must include the frontend's deployed origin. In local development, Vite's `/api` proxy targets `http://127.0.0.1:8000` automatically.
-
-Additional frontend endpoints:
-
-- `GET /api/trends?category=Skincare&search=serum&limit=500` returns rising/cooling product signals with monthly sales histories in the dashboard-friendly shape.
-- `GET /api/market-comparison?product=Product%20Name&category=Skincare&months=6` returns market totals and month-over-month change. Add `country=Malaysia` to limit it to one market.
