@@ -19,8 +19,10 @@ const items = [
 ]
 
 export default function Sidebar({ open, onClose }) {
-  const { isDemo, logout } = useAuth()
+  const { isDemo, user, logout } = useAuth()
   const navigate = useNavigate()
+  const displayName = user?.name || user?.email || "Account"
+  const initials = displayName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()
   const signOut = () => {
     logout()
     navigate("/")
@@ -63,10 +65,10 @@ export default function Sidebar({ open, onClose }) {
           <p>Centella Serum continues to attract interest in Cambodia.</p>
         </div>
         <div className="sidebar-user">
-          <span>{isDemo ? "DE" : "DS"}</span>
+          <span>{isDemo ? "DE" : initials}</span>
           <div>
-            <strong>{isDemo ? "Demo workspace" : "Dara Sok"}</strong>
-            <small>{isDemo ? "Explore all features" : "Market analyst"}</small>
+            <strong>{isDemo ? "Demo workspace" : displayName}</strong>
+            <small>{isDemo ? "Explore all features" : user?.email || "Member"}</small>
           </div>
           <button
             onClick={signOut}

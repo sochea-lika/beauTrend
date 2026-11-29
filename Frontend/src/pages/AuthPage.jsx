@@ -3,6 +3,7 @@ import { useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import Logo from "../components/common/Logo"
 import { useAuth } from "../context/AuthContext"
+import { apiPost } from "../services/api"
 
 export default function AuthPage({ mode }) {
   const isSignup = mode === "signup"
@@ -13,8 +14,7 @@ export default function AuthPage({ mode }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [recovery, setRecovery] = useState(false)
-
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
     const form = event.currentTarget
     if (!form.reportValidity()) return
@@ -23,10 +23,20 @@ export default function AuthPage({ mode }) {
       return setError("Passwords do not match.")
     setError("")
     setLoading(true)
-    setTimeout(() => {
-      login()
+    try {
+      const result = await apiPost(isSignup ? "/api/auth/register" : "/api/auth/login", {
+        name: isSignup ? values.get("name") : undefined,
+        email: values.get("email"),
+        password: values.get("password"),
+        remember: isSignup || values.get("remember") === "on",
+      })
+      login(result.user)
       navigate(location.state?.from || "/dashboard", { replace: true })
-    }, 650)
+    } catch (submitError) {
+      setError(submitError.message || "Could not sign in. Please try again.")
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -53,23 +63,11 @@ export default function AuthPage({ mode }) {
               <span className="eyebrow-label">Account recovery</span>
               <h2>Recover your account</h2>
               <p>
-                This prototype confirms the recovery flow without sending email.
+                Password reset is not set up yet. Please contact the site owner for help.
               </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  setRecovery(false)
-                  setError("Reset link simulated. You can now log in.")
-                }}
-              >
-                <label>
-                  Email Address
-                  <input required type="email" placeholder="you@company.com" />
-                </label>
-                <button className="button button--primary">
-                  Send reset link
-                </button>
-              </form>
+              <button className="button button--primary" onClick={() => setRecovery(false)}>
+                Back to log in
+              </button>
             </>
           ) : (
             <>
@@ -106,9 +104,9 @@ export default function AuthPage({ mode }) {
                     <input
                       required
                       name="password"
-                      minLength="6"
+                      minLength="8"
                       type={showPassword ? "text" : "password"}
-                      placeholder="At least 6 characters"
+                      placeholder="At least 8 characters"
                     />
                     <button
                       type="button"
@@ -125,7 +123,7 @@ export default function AuthPage({ mode }) {
                     <input
                       required
                       name="confirm"
-                      minLength="6"
+                      minLength="8"
                       type={showPassword ? "text" : "password"}
                       placeholder="Repeat your password"
                     />
@@ -134,7 +132,7 @@ export default function AuthPage({ mode }) {
                 {!isSignup && (
                   <div className="auth-options">
                     <label>
-                      <input type="checkbox" /> Remember me
+                      <input type="checkbox" name="remember" /> Remember me
                     </label>
                     <button type="button" onClick={() => setRecovery(true)}>
                       Forgot password?
@@ -142,11 +140,7 @@ export default function AuthPage({ mode }) {
                   </div>
                 )}
                 {error && (
-                  <div
-                    className={`form-message ${
-                      error.startsWith("Reset") ? "form-message--success" : ""
-                    }`}
-                  >
+                  <div className="form-message" role="alert">
                     {error}
                   </div>
                 )}

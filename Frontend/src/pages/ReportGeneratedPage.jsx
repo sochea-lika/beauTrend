@@ -6,9 +6,10 @@ import SinglePageReportPreview from "../components/reports/SinglePageReportPrevi
 import ProductSelectionGrid from "../components/reports/ProductSelectionGrid"
 import ReportConfigForm from "../components/reports/ReportConfigForm"
 import ReportPreviewCard from "../components/reports/ReportPreviewCard"
+import { useAuth } from "../context/AuthContext"
 import { exportCsv, exportOnePagePdf } from "../services/reportExport"
 import { apiGet, DATA_COUNTRIES, formatMoney } from "../services/api"
-import { clearReportDraft, removeReportDraftProduct } from "../services/reportDraft"
+import { addReportDraftProduct, clearReportDraft, getReportDraft, removeReportDraftProduct, replaceReportDraftProducts } from "../services/reportDraft"
 
 const reportType = "Beauty Market Trend & Opportunity Report"
 const maximumProducts = 5
@@ -30,15 +31,19 @@ function toReportProduct(item) {
 
 function getNavigationDraft(state) {
   if (Array.isArray(state?.reportDraft)) return state.reportDraft
-  return (state?.products || []).map((name) => ({
-    name,
-    category: state.category || "",
-    sourceCountry: state.sourceCountry || "South Korea",
-  }))
+  if (Array.isArray(state?.products)) {
+    return state.products.map((name) => ({
+      name,
+      category: state.category || "",
+      sourceCountry: state.sourceCountry || "South Korea",
+    }))
+  }
+  return []
 }
 
 export default function ReportGeneratedPage() {
   const location = useLocation()
+  const { isDemo } = useAuth()
   const initialDraft = getNavigationDraft(location.state)
   const [country, setCountry] = useState("Cambodia")
   const [sourceCountry, setSourceCountry] = useState(initialDraft[0]?.sourceCountry || location.state?.sourceCountry || "South Korea")
@@ -68,8 +73,25 @@ export default function ReportGeneratedPage() {
   }, [])
 
   useEffect(() => {
-    if (!location.state || handledNavigation.current === location.key) return
+    if (handledNavigation.current === location.key) return
     handledNavigation.current = location.key
+    if (!location.state) {
+      let active = true
+      getReportDraft({ isDemo }).then((nextDraft) => {
+        if (!active) return
+        setDraftProducts(nextDraft)
+        setSourceCountry(nextDraft[0]?.sourceCountry || "South Korea")
+        setCategory(nextDraft[0]?.category || "")
+        setProductSearch("")
+        setSelected([])
+        setNotice(nextDraft.length ? "Your saved products are ready in the report builder." : "")
+      }).catch((error) => {
+        if (!active) return
+        console.error("Failed to load your saved report products", error)
+        setNotice(error.message || "Could not load your saved report products.")
+      })
+      return () => { active = false }
+    }
     const nextDraft = getNavigationDraft(location.state)
     setDraftProducts(nextDraft)
     setSourceCountry(nextDraft[0]?.sourceCountry || location.state.sourceCountry || "South Korea")
@@ -79,7 +101,7 @@ export default function ReportGeneratedPage() {
     setNotice(nextDraft.length
       ? "The selected product is ready in the report builder."
       : "")
-  }, [location.key, location.state])
+  }, [isDemo, location.key, location.state])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -177,32 +199,45 @@ export default function ReportGeneratedPage() {
     setProductSearch(value)
     markDirty()
   }
-  const toggleProduct = (id) => {
+  const toggleProduct = async (id) => {
     if (!selected.includes(id) && selected.length >= maximumProducts) {
       setNotice("Choose up to 5 products for one report.")
       return
     }
     const removing = selected.includes(id)
-    setSelected((current) => removing
-      ? current.filter((item) => item !== id)
-      : [...current, id])
-    if (removing) {
-      const product = productDetails[id]
-      if (product) {
-        removeReportDraftProduct({ name: product.name, category: product.category, sourceCountry: product.origin })
-        setDraftProducts((current) => current.filter((draft) =>
-          !(draft.name === product.name && draft.category === product.category && draft.sourceCountry === product.origin),
-        ))
-      }
+    const product = productDetails[id]
+    if (!product) return
+    const draftProduct = { name: product.name, category: product.category || "", sourceCountry: product.origin }
+    try {
+      const nextDraft = removing
+        ? await removeReportDraftProduct(draftProduct, { isDemo })
+        : await addReportDraftProduct(draftProduct, { isDemo })
+      setSelected((current) => removing
+        ? current.filter((item) => item !== id)
+        : current.includes(id) ? current : [...current, id])
+      setDraftProducts(nextDraft)
+      markDirty()
+      setNotice("")
+    } catch (error) {
+      console.error("Could not update saved report products", error)
+      setNotice(error.message || "Could not save this product to your report.")
     }
-    markDirty()
-    setNotice("")
   }
-  const selectProducts = (next) => {
-    setSelected(next.slice(0, maximumProducts))
-    if (!next.length) {
-      clearReportDraft()
-      setDraftProducts([])
+  const selectProducts = async (next) => {
+    const nextIds = next.slice(0, maximumProducts)
+    const products = nextIds.map((id) => productDetails[id]).filter(Boolean).map((product) => ({
+      name: product.name,
+      category: product.category || "",
+      sourceCountry: product.origin,
+    }))
+    try {
+      const saved = await replaceReportDraftProducts(products, { isDemo })
+      setSelected(nextIds)
+      setDraftProducts(saved)
+      setNotice("")
+    } catch (error) {
+      console.error("Could not save report product selection", error)
+      setNotice(error.message || "Could not save your report selection.")
     }
     markDirty()
   }

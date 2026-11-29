@@ -1278,15 +1278,24 @@ button {
 
 .country-bar-row {
   display: grid;
-  grid-template-columns: 190px 1fr 90px;
+  grid-template-columns: minmax(145px, 190px) minmax(50px, 1fr) max-content;
   align-items: center;
   gap: 12px;
 }
 
 .country-bar-row > div {
-  display: flex;
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr);
   align-items: center;
   gap: 7px;
+}
+
+.country-bar-label-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
 }
 
 .country-bar-row strong {
@@ -1295,11 +1304,13 @@ button {
 }
 
 .country-bar-row small {
+  max-width: 100%;
   border-radius: 10px;
   background: #f8e4dc;
   color: #955e49;
   padding: 4px 6px;
   font-size: 10px;
+  white-space: nowrap;
 }
 
 .country-bar-row > span {
@@ -1318,7 +1329,9 @@ button {
 
 .country-bar-row > b {
   color: var(--plum);
-  font-size: 15px;
+  font-size: 14px;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .comparison-status h2 {
@@ -1326,7 +1339,7 @@ button {
   font-size: 18px;
 }
 
-.comparison-status > div {
+.comparison-status > div:not(.market-highlight-list) {
   display: grid;
   grid-template-columns: 28px 1fr auto;
   align-items: center;
@@ -1342,11 +1355,16 @@ button {
 
 .market-highlight-row {
   display: grid;
-  grid-template-columns: 30px 1fr;
+  grid-template-columns: 30px minmax(0, 1fr) max-content;
   align-items: center;
   gap: 10px;
   border-top: 1px solid #f0e9e5;
   padding: 14px 0;
+}
+
+.market-highlight-list {
+  display: flex;
+  flex-direction: column;
 }
 
 .market-highlight-row > div {
@@ -1365,6 +1383,12 @@ button {
 .market-highlight-row > div > strong {
   margin: 3px 0;
   font-size: 15px;
+}
+
+.market-highlight-row > b {
+  color: #9b765b;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .market-highlight-row small {
@@ -3771,7 +3795,8 @@ button {
   }
 
   .country-bar-row {
-    grid-template-columns: 115px 1fr 24px;
+    grid-template-columns: minmax(105px, 130px) minmax(30px, 1fr) max-content;
+    gap: 8px;
   }
 
   .country-bar-row small {

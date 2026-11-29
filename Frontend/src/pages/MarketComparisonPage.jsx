@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import DataDisclaimer from "../components/common/DataDisclaimer"
-import ComparisonTable from "../components/comparison/ComparisonTable"
+import ComparisonHighlights from "../components/comparison/ComparisonHighlights"
 import CountryBarChart from "../components/comparison/CountryBarChart"
-import MarketInsightCard from "../components/comparison/MarketInsightCard"
 import MarketSelector from "../components/comparison/MarketSelector"
 import { apiGet, DATA_COUNTRIES } from "../services/api"
 
@@ -17,7 +16,6 @@ export default function MarketComparisonPage() {
   const [time, setTime] = useState("Last 6 months")
   const [selected, setSelected] = useState([])
   const [marketData, setMarketData] = useState([])
-  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -75,16 +73,8 @@ export default function MarketComparisonPage() {
         <>
           <div className="comparison-grid">
             <CountryBarChart markets={visible} category={category} time={time} leader={leader.name} />
-            <ComparisonTable leader={leader} fastest={fastest} />
+            <ComparisonHighlights markets={visible} leader={leader} fastest={fastest} />
           </div>
-          <MarketInsightCard
-            category={category}
-            leader={leader.name}
-            fastest={fastest.name}
-            fastestGrowth={fastest.growth}
-            expanded={expanded}
-            onToggle={() => setExpanded(!expanded)}
-          />
         </>
       )}
       <DataDisclaimer>

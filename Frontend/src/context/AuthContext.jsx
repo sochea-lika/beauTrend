@@ -1,31 +1,69 @@
-import { createContext, useContext, useMemo, useState } from "react"
+import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import { apiGet, apiPost } from "../services/api"
 
 const SESSION_KEY = "beautytrend_session"
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [sessionMode, setSessionMode] = useState(
-    () => localStorage.getItem(SESSION_KEY) || "",
+    () => localStorage.getItem(SESSION_KEY) === "demo" ? "demo" : "",
+  )
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(
+    () => localStorage.getItem(SESSION_KEY) !== "demo",
   )
 
-  const setSession = (mode) => {
-    localStorage.setItem(SESSION_KEY, mode)
-    setSessionMode(mode)
+  useEffect(() => {
+    if (sessionMode === "demo") return
+    let active = true
+    apiGet("/api/auth/me")
+      .then((result) => {
+        if (!active) return
+        setUser(result.user)
+        setSessionMode("authenticated")
+      })
+      .catch(() => {
+        if (!active) return
+        setUser(null)
+        setSessionMode("")
+      })
+      .finally(() => { if (active) setAuthLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  const login = (nextUser) => {
+    localStorage.removeItem(SESSION_KEY)
+    setUser(nextUser)
+    setSessionMode("authenticated")
+    setAuthLoading(false)
+  }
+
+  const startDemo = () => {
+    localStorage.setItem(SESSION_KEY, "demo")
+    setUser(null)
+    setSessionMode("demo")
+    setAuthLoading(false)
+  }
+
+  const logout = () => {
+    apiPost("/api/auth/logout").catch(() => {})
+    localStorage.removeItem(SESSION_KEY)
+    setUser(null)
+    setSessionMode("")
   }
 
   const value = useMemo(
     () => ({
       sessionMode,
+      user,
+      authLoading,
       isAuthenticated: sessionMode === "authenticated",
       isDemo: sessionMode === "demo",
-      login: () => setSession("authenticated"),
-      startDemo: () => setSession("demo"),
-      logout: () => {
-        localStorage.removeItem(SESSION_KEY)
-        setSessionMode("")
-      },
+      login,
+      startDemo,
+      logout,
     }),
-    [sessionMode],
+    [sessionMode, user, authLoading],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

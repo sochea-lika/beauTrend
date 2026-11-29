@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import DataDisclaimer from "../components/common/DataDisclaimer"
+import { useAuth } from "../context/AuthContext"
 import TrendLineChart from "../components/trends/TrendLineChart"
 import { apiGet, DATA_COUNTRIES } from "../services/api"
 import { addReportDraftProduct } from "../services/reportDraft"
@@ -10,6 +11,7 @@ const colors = ["#3b1f3a", "#c47c68", "#597b70", "#a47b42", "#7b658f"]
 
 export default function TrendAnalysisPage() {
   const navigate = useNavigate()
+  const { isDemo } = useAuth()
   const [category, setCategory] = useState("Skincare")
   const [country, setCountry] = useState("South Korea")
   const [categories, setCategories] = useState([])
@@ -176,13 +178,18 @@ export default function TrendAnalysisPage() {
                   <button
                     className="product-compare-picker__report"
                     type="button"
-                    onClick={() => {
-                      const reportDraft = addReportDraftProduct({
-                        name: trend.name,
-                        category,
-                        sourceCountry: country,
-                      })
-                      navigate("/reports", { state: { reportDraft } })
+                    onClick={async () => {
+                      try {
+                        const reportDraft = await addReportDraftProduct({
+                          name: trend.name,
+                          category,
+                          sourceCountry: country,
+                        }, { isDemo })
+                        navigate("/reports", { state: { reportDraft } })
+                      } catch (error) {
+                        console.error("Could not save this product to your report", error)
+                        setSelectionNote(error.message || "Could not add this product to your report.")
+                      }
                     }}
                   >
                     Add to report

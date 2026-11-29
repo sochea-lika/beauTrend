@@ -1,5 +1,9 @@
 {
+  "title": "BeauTrend",
   "description": "BeautyTrend helps beauty brands and analysts track cosmetic trends, compare Asian markets, forecast emerging interests, and create actionable reports.",
+  "icons": {
+    "icon": "/beautrend-favicon.svg"
+  },
   "robots": {
     "index": false
   },

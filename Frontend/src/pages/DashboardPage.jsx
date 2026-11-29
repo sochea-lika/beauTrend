@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import DataDisclaimer from "../components/common/DataDisclaimer"
 import { formatTrendChange } from "../data/beautyTrends"
+import { useAuth } from "../context/AuthContext"
 import { apiGet, formatNumber } from "../services/api"
 import { addReportDraftProduct } from "../services/reportDraft"
 
@@ -237,6 +238,7 @@ function TrendModal({ trend, onClose, onCreateReport }) {
 export default function DashboardPage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { isDemo } = useAuth()
   const [category, setCategory] = useState("All trends")
   const [categorySearch, setCategorySearch] = useState("")
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false)
@@ -420,7 +422,7 @@ export default function DashboardPage() {
           <SignalPanel
             direction="rising"
             title="Most popular products"
-            description="Ranked by recorded units sold. The change is shown where last-month data is available."
+            description="Ranked by recorded units sold."
             trends={popular}
             expanded={expanded.rising}
             onToggle={() =>
@@ -501,13 +503,18 @@ export default function DashboardPage() {
       <TrendModal
         trend={selectedTrend}
         onClose={closeTrend}
-        onCreateReport={(trend) => {
-          const reportDraft = addReportDraftProduct({
+        onCreateReport={async (trend) => {
+          try {
+            const reportDraft = await addReportDraftProduct({
             name: trend.name,
             category: trend.category,
             sourceCountry: trend.country,
-          })
-          navigate("/reports", { state: { reportDraft } })
+            }, { isDemo })
+            navigate("/reports", { state: { reportDraft } })
+          } catch (error) {
+            console.error("Could not save this product to your report", error)
+            window.alert(error.message || "Could not add this product to your report.")
+          }
         }}
       />
     </div>

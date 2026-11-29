@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, Menu, Search } from "lucide-react"
+import { Bell, ChevronDown, Menu } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "../../context/AuthContext"
@@ -25,14 +25,15 @@ const titles = {
 export default function Navbar({ onMenu }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { isDemo, logout } = useAuth()
-  const [query, setQuery] = useState("")
+  const { isDemo, user, logout } = useAuth()
   const [menu, setMenu] = useState("")
   const menuRef = useRef(null)
   const [title, subtitle] = titles[location.pathname] || [
     "BeautyTrend",
     "Beauty market intelligence",
   ]
+  const displayName = user?.name || user?.email || "Account"
+  const initials = displayName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()
 
   useEffect(() => setMenu(""), [location.pathname])
   useEffect(() => {
@@ -47,11 +48,6 @@ export default function Navbar({ onMenu }) {
       document.removeEventListener("keydown", escape)
     }
   }, [])
-
-  const search = (event) => {
-    event.preventDefault()
-    if (query.trim()) navigate("/dashboard", { state: { query: query.trim() } })
-  }
 
   return (
     <header className="navbar">
@@ -70,15 +66,6 @@ export default function Navbar({ onMenu }) {
         </div>
       </div>
       <div className="navbar__actions" ref={menuRef}>
-        <form className="global-search" onSubmit={search}>
-          <Search size={17} />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search product (e.g. Serum, Lipstick...)"
-            aria-label="Search products"
-          />
-        </form>
         <button
           className="icon-button notification-button"
           onClick={() =>
@@ -93,10 +80,10 @@ export default function Navbar({ onMenu }) {
           className="profile-button"
           onClick={() => setMenu(menu === "profile" ? "" : "profile")}
         >
-          <span>{isDemo ? "DE" : "DS"}</span>
+          <span>{isDemo ? "DE" : initials}</span>
           <div>
-            <strong>{isDemo ? "Demo User" : "Dara Sok"}</strong>
-            <small>{isDemo ? "Preview mode" : "Market analyst"}</small>
+            <strong>{isDemo ? "Demo User" : displayName}</strong>
+            <small>{isDemo ? "Preview mode" : user?.email || "Member"}</small>
           </div>
           <ChevronDown size={14} />
         </button>
@@ -109,9 +96,9 @@ export default function Navbar({ onMenu }) {
         )}
         {menu === "profile" && (
           <div className="navbar-popover">
-            <strong>{isDemo ? "Demo User" : "Dara Sok"}</strong>
+            <strong>{isDemo ? "Demo User" : displayName}</strong>
             <span>
-              {isDemo ? "Interactive preview" : "dara@beautytrend.co"}
+              {isDemo ? "Interactive preview" : user?.email || "Member account"}
             </span>
             <button
               onClick={() => {

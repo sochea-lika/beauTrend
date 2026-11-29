@@ -17,8 +17,10 @@ export default function CountryBarChart({ markets, category, time, leader }) {
           <div className="country-bar-row" key={market.name}>
             <div>
               <i>{market.code}</i>
-              <strong>{market.name}</strong>
-              {market.name === leader && <small>Most units recorded</small>}
+              <div className="country-bar-label-copy">
+                <strong>{market.name}</strong>
+                {market.name === leader && <small>Most units recorded</small>}
+              </div>
             </div>
             <span><i style={{ width: market.score + "%" }} /></span>
             <b>{formatNumber(market.units_sold)} units</b>

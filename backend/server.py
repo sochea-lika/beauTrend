@@ -806,15 +806,20 @@
 from __future__ import annotations
 
 import csv
+import base64
 import datetime as dt
+import hashlib
+import hmac
 import json
 import os
 import posixpath
 import re
+import secrets
 import zipfile
-from threading import Lock
+from threading import Lock, local
 from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from xml.etree import ElementTree as ET
@@ -1624,15 +1629,149 @@ class ApiError(Exception):
         super().__init__(message)
 
 
+AUTH_SCHEMA_LOCK = Lock()
+AUTH_SCHEMA_READY = False
+PASSWORD_ITERATIONS = 600_000
+AUTH_REQUEST = local()
+
+
+def ensure_auth_schema():
+    global AUTH_SCHEMA_READY
+    if AUTH_SCHEMA_READY:
+        return
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise ApiError(503, "Account sign-in requires PostgreSQL. Set DATABASE_URL on the backend service.")
+    with AUTH_SCHEMA_LOCK:
+        if AUTH_SCHEMA_READY:
+            return
+        import psycopg
+        with psycopg.connect(database_url) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS app_users (
+                        id BIGSERIAL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        email TEXT NOT NULL UNIQUE,
+                        password_hash TEXT,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                """)
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS app_sessions (
+                        token_hash CHAR(64) PRIMARY KEY,
+                        user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                        expires_at TIMESTAMPTZ NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                """)
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS app_user_report_products (
+                        user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                        product_name TEXT NOT NULL,
+                        category TEXT NOT NULL DEFAULT '',
+                        source_country TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        PRIMARY KEY (user_id, product_name, category, source_country)
+                    )
+                """)
+        AUTH_SCHEMA_READY = True
+
+
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS)
+    return "pbkdf2_sha256${}${}${}".format(
+        PASSWORD_ITERATIONS,
+        base64.urlsafe_b64encode(salt).decode("ascii"),
+        base64.urlsafe_b64encode(digest).decode("ascii"),
+    )
+
+
+def verify_password(password, stored):
+    try:
+        scheme, iterations, salt_text, digest_text = stored.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), base64.urlsafe_b64decode(salt_text), int(iterations))
+        expected = base64.urlsafe_b64decode(digest_text)
+        return hmac.compare_digest(digest, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def session_token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def get_cookie(name):
+    try:
+        cookies = SimpleCookie()
+        cookies.load(AUTH_REQUEST.handler.headers.get("Cookie", ""))
+        return cookies[name].value if name in cookies else None
+    except Exception:
+        return None
+
+
+def cookie_header(name, value, max_age=None, same_site="Lax"):
+    parts = [f"{name}={value}", "Path=/", "HttpOnly", "Secure", f"SameSite={same_site}"]
+    if max_age is not None:
+        parts.append(f"Max-Age={max_age}")
+    return "; ".join(parts)
+
+
+def allowed_origin(origin):
+    configured = [item.strip() for item in os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://localhost:8443").split(",")]
+    return bool(origin and origin in configured)
+
+
+def public_user(row):
+    return {"id": row[0], "name": row[1], "email": row[2]}
+
+
+def issue_session(user_id, remember=True):
+    ensure_auth_schema()
+    token = secrets.token_urlsafe(32)
+    lifetime = 30 * 24 * 60 * 60 if remember else 24 * 60 * 60
+    import psycopg
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("INSERT INTO app_sessions (token_hash, user_id, expires_at) VALUES (%s, %s, NOW() + (%s * INTERVAL '1 second'))", (session_token_hash(token), user_id, lifetime))
+    return token, lifetime
+
+
+def current_user():
+    ensure_auth_schema()
+    token = get_cookie("beautytrend_session")
+    if not token:
+        raise ApiError(401, "Please log in to continue.")
+    rows = db_rows("SELECT u.id, u.name, u.email FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=%s AND s.expires_at>NOW()", (session_token_hash(token),))
+    if not rows:
+        raise ApiError(401, "Your session has expired. Please log in again.")
+    return public_user(rows[0])
+
+
+def user_report_products(user_id):
+    rows = db_rows(
+        "SELECT product_name, category, source_country FROM app_user_report_products "
+        "WHERE user_id=%s ORDER BY created_at, product_name",
+        (user_id,),
+    )
+    return [{"name": row[0], "category": row[1], "sourceCountry": row[2]} for row in rows]
+
+
 class Handler(BaseHTTPRequestHandler):
-    def _headers(self, status, origin=None):
+    def _headers(self, status, origin=None, extra_headers=None):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        if origin and origin in [item.strip() for item in os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://localhost:8443").split(",")]:
+        if allowed_origin(origin):
             self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Vary", "Origin")
+        for name, value in (extra_headers or []):
+            self.send_header(name, value)
         self.end_headers()
 
     def do_OPTIONS(self):
@@ -1640,7 +1779,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        AUTH_REQUEST.handler = self
         try:
+            if parsed.path == "/api/auth/me":
+                result = {"user": current_user()}
+                body = json.dumps(result).encode("utf-8")
+                self._headers(200, self.headers.get("Origin"))
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/auth/report-products":
+                user = current_user()
+                body = json.dumps({"products": user_report_products(user["id"])}).encode("utf-8")
+                self._headers(200, self.headers.get("Origin"))
+                self.wfile.write(body)
+                return
             result = api_result(parsed.path, parse_qs(parsed.query))
             body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
             self._headers(200, self.headers.get("Origin"))
@@ -1651,6 +1803,122 @@ class Handler(BaseHTTPRequestHandler):
             print(f"API error: {error}", flush=True)
             body = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
             self._headers(500, self.headers.get("Origin"))
+        self.wfile.write(body)
+
+    def do_POST(self):
+        AUTH_REQUEST.handler = self
+        parsed = urlparse(self.path)
+        origin = self.headers.get("Origin")
+        try:
+            if origin and not allowed_origin(origin):
+                raise ApiError(403, "This website is not allowed to use the account API.")
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > 16_384:
+                raise ApiError(413, "Request is too large.")
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload, dict):
+                raise ApiError(400, "Invalid request body.")
+            if parsed.path == "/api/auth/report-products":
+                user = current_user()
+                action = payload.get("action", "add")
+                import psycopg
+                with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT id FROM app_users WHERE id=%s FOR UPDATE", (user["id"],))
+                        if action == "clear":
+                            cursor.execute("DELETE FROM app_user_report_products WHERE user_id=%s", (user["id"],))
+                        elif action in ("add", "remove"):
+                            name = str(payload.get("name", "")).strip()
+                            category = str(payload.get("category", "")).strip()
+                            source_country = str(payload.get("sourceCountry", "")).strip()
+                            if not name or len(name) > 500 or len(category) > 200 or source_country not in FILES:
+                                raise ApiError(400, "Choose a valid product and source country.")
+                            if action == "remove":
+                                cursor.execute("DELETE FROM app_user_report_products WHERE user_id=%s AND product_name=%s AND category=%s AND source_country=%s", (user["id"], name, category, source_country))
+                            else:
+                                cursor.execute("SELECT COUNT(*) FROM app_user_report_products WHERE user_id=%s", (user["id"],))
+                                if cursor.fetchone()[0] >= 5:
+                                    cursor.execute("SELECT 1 FROM app_user_report_products WHERE user_id=%s AND product_name=%s AND category=%s AND source_country=%s", (user["id"], name, category, source_country))
+                                    if not cursor.fetchone():
+                                        raise ApiError(409, "Choose up to 5 products for one report.")
+                                cursor.execute("INSERT INTO app_user_report_products (user_id, product_name, category, source_country) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING", (user["id"], name, category, source_country))
+                        elif action == "replace":
+                            products = payload.get("products")
+                            if not isinstance(products, list) or len(products) > 5:
+                                raise ApiError(400, "A report can include up to 5 products.")
+                            normalized = []
+                            for product in products:
+                                if not isinstance(product, dict):
+                                    raise ApiError(400, "Invalid report product.")
+                                name = str(product.get("name", "")).strip()
+                                category = str(product.get("category", "")).strip()
+                                source_country = str(product.get("sourceCountry", "")).strip()
+                                if not name or len(name) > 500 or len(category) > 200 or source_country not in FILES:
+                                    raise ApiError(400, "Choose valid products and source countries.")
+                                normalized.append((user["id"], name, category, source_country))
+                            cursor.execute("DELETE FROM app_user_report_products WHERE user_id=%s", (user["id"],))
+                            cursor.executemany("INSERT INTO app_user_report_products (user_id, product_name, category, source_country) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING", normalized)
+                        else:
+                            raise ApiError(400, "Unknown report product action.")
+                body = json.dumps({"products": user_report_products(user["id"])}).encode("utf-8")
+                self._headers(200, origin)
+            elif parsed.path == "/api/auth/register":
+                name = str(payload.get("name", "")).strip()
+                email = str(payload.get("email", "")).strip().casefold()
+                password = payload.get("password")
+                if not name or len(name) > 120:
+                    raise ApiError(400, "Enter your name (up to 120 characters).")
+                if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+                    raise ApiError(400, "Enter a valid email address.")
+                if not isinstance(password, str) or len(password) < 8 or len(password) > 1024:
+                    raise ApiError(400, "Password must be between 8 and 1024 characters.")
+                ensure_auth_schema()
+                import psycopg
+                try:
+                    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+                        with connection.cursor() as cursor:
+                            cursor.execute("INSERT INTO app_users (name,email,password_hash) VALUES (%s,%s,%s) RETURNING id,name,email", (name, email, hash_password(password)))
+                            row = cursor.fetchone()
+                except Exception as db_error:
+                    if "unique" in str(db_error).lower() or getattr(db_error, "sqlstate", None) == "23505":
+                        raise ApiError(409, "An account with this email already exists.")
+                    raise
+                user = public_user(row)
+                token, lifetime = issue_session(row[0], bool(payload.get("remember", True)))
+                body = json.dumps({"user": user}).encode("utf-8")
+                self._headers(201, origin, [("Set-Cookie", cookie_header("beautytrend_session", token, lifetime, "None"))])
+            elif parsed.path == "/api/auth/login":
+                email = str(payload.get("email", "")).strip().casefold()
+                password = payload.get("password")
+                if not isinstance(password, str) or not password:
+                    raise ApiError(400, "Enter your email and password.")
+                ensure_auth_schema()
+                rows = db_rows("SELECT id,name,email,password_hash FROM app_users WHERE lower(email)=%s", (email,))
+                if not rows or not rows[0][3] or not verify_password(password, rows[0][3]):
+                    raise ApiError(401, "Email or password is incorrect.")
+                row = rows[0]
+                token, lifetime = issue_session(row[0], bool(payload.get("remember", False)))
+                body = json.dumps({"user": public_user(row[:3])}).encode("utf-8")
+                self._headers(200, origin, [("Set-Cookie", cookie_header("beautytrend_session", token, lifetime, "None"))])
+            elif parsed.path == "/api/auth/logout":
+                token = get_cookie("beautytrend_session")
+                if token and os.environ.get("DATABASE_URL"):
+                    ensure_auth_schema()
+                    import psycopg
+                    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+                        with connection.cursor() as cursor:
+                            cursor.execute("DELETE FROM app_sessions WHERE token_hash=%s", (session_token_hash(token),))
+                body = b'{"ok":true}'
+                self._headers(200, origin, [("Set-Cookie", cookie_header("beautytrend_session", "", 0, "None"))])
+            else:
+                raise ApiError(404, "Not found")
+        except ApiError as error:
+            body = json.dumps({"error": str(error)}).encode("utf-8")
+            self._headers(error.status, origin)
+        except Exception as error:
+            print(f"API error: {error}", flush=True)
+            body = json.dumps({"error": "The request could not be completed."}).encode("utf-8")
+            self._headers(500, origin)
         self.wfile.write(body)
 
     def log_message(self, format_string, *args):
