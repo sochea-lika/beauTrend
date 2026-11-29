@@ -1,6 +1,5 @@
 import { X } from "lucide-react"
 import { useEffect, useRef } from "react"
-import { getMarketComparison } from "../../data/marketComparison"
 import Logo from "../common/Logo"
 
 const chartColors = ["#3b1f3a", "#c47c68", "#597b70", "#a47b42", "#7b658f"]
@@ -23,7 +22,7 @@ function ProductTrendChart({ products }) {
     <div
       className="report-trend-chart"
       role="img"
-      aria-label={`Historical illustrative interest for ${products.map((product) => product.name).join(", ")}`}
+      aria-label={`Recorded monthly units for ${products.map((product) => product.name).join(", ")}`}
     >
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
         {[25, 50, 75].map((value) => (
@@ -60,9 +59,9 @@ function ProductTrendChart({ products }) {
 export default function FullReportPreview({ report, onClose }) {
   const { products, country, reportType, generatedAt, reportPeriod } = report
   const closeRef = useRef(null)
-  const ranked = [...products].sort((a, b) => b.interest - a.interest)
+  const ranked = [...products].sort((a, b) => Number(b.units_sold || 0) - Number(a.units_sold || 0))
   const top = ranked[0]
-  const marketRows = getMarketComparison(top.name, "Last 3 months")
+  const marketRows = top.marketRows || []
   const leader = [...marketRows].sort((a, b) => b.score - a.score)[0]
   const fastest = [...marketRows].sort((a, b) => b.growth - a.growth)[0]
   const categories = [...new Set(products.map((product) => product.category))]
@@ -101,7 +100,7 @@ export default function FullReportPreview({ report, onClose }) {
           <section className="report-page report-cover">
             <Logo />
             <span className="eyebrow-label">Beauty industry intelligence</span>
-            <small>Illustrative report</small>
+            <small>Based on selected dataset records</small>
             <h1>{reportType}</h1>
             <p>
               {country} Market · Asian Beauty Trends
@@ -125,10 +124,7 @@ export default function FullReportPreview({ report, onClose }) {
             <span className="eyebrow-label">01 · Executive Summary</span>
             <h2>Beauty signals worth exploring</h2>
             <p>
-              This report highlights emerging cosmetic trends across selected
-              Asian markets and identifies products that may present potential
-              opportunities for {country} cosmetics sellers. {top.name} has the
-              highest relative interest among the selected products.
+              This report summarizes recorded sales for the products you selected. {top.name} has the most units sold in the selected products.
             </p>
           </section>
 
@@ -146,10 +142,11 @@ export default function FullReportPreview({ report, onClose }) {
                     </small>
                   </div>
                   <strong>
-                    {product.growth > 0 ? "+" : ""}
-                    {product.growth}%<small>Sample interest change</small>
+                    {product.growth == null ? product.trendStatus : `${product.growth > 0 ? "+" : ""}${product.growth}%`}
+                    {product.growth != null && <small>Change in recorded units</small>}
                   </strong>
-                  <p>Suggested retail price: {product.price}</p>
+                  <p>Average recorded price: {product.price}</p>
+                  <p>Recorded units sold: {Number(product.units_sold || 0).toLocaleString()}</p>
                 </article>
               ))}
             </div>
@@ -157,28 +154,24 @@ export default function FullReportPreview({ report, onClose }) {
 
           <section className="report-page">
             <span className="eyebrow-label">03 · Product Trend Analysis</span>
-            <h2>Historical interest comparison</h2>
+            <h2>Recorded units over time</h2>
             <p>
-              Illustrative relative interest index across seven sample periods.
+              Monthly units are scaled to each product's own highest month to make the lines easier to compare.
             </p>
             <ProductTrendChart products={products} />
             <div className="report-takeaway">
               <span>Top Trend Takeaway</span>
               <h3>
-                {top.name} has the highest current interest score at{" "}
-                {top.interest}/100, while{" "}
-                {[...products].sort((a, b) => b.growth - a.growth)[0].name}{" "}
-                shows the strongest sample growth.
+                {top.name} has the most recorded units sold. {[...products].sort((a, b) => b.growth - a.growth)[0].name} had the largest recent change.
               </h3>
             </div>
           </section>
 
           <section className="report-page">
             <span className="eyebrow-label">04 · Asian Market Comparison</span>
-            <h2>{top.name} relative interest by market</h2>
+            <h2>{top.name} recorded sales by market</h2>
             <p>
-              Illustrative relative interest index from 0–100 for the leading
-              selected product.
+              Units recorded for this product in the selected recent period.
             </p>
             <div className="report-market-bars">
               {marketRows
@@ -189,15 +182,14 @@ export default function FullReportPreview({ report, onClose }) {
                     <i>
                       <b style={{ width: `${market.score}%` }} />
                     </i>
-                    <strong>{market.score}</strong>
+                    <strong>{Number(market.units_sold || 0).toLocaleString()}</strong>
                   </div>
                 ))}
             </div>
             <div className="report-takeaway">
               <span>Market Insights</span>
               <h3>
-                {leader.name} has the highest relative interest, while{" "}
-                {fastest.name} shows the fastest growth in this sample.
+                {leader?.name || "No market"} has the most recorded units; {fastest?.name || "No market"} had the largest recent change.
               </h3>
             </div>
           </section>
@@ -209,8 +201,7 @@ export default function FullReportPreview({ report, onClose }) {
             <h2>Opportunities worth validating locally</h2>
             <ul className="report-opportunity-list">
               <li>
-                Monitor growing interest in {top.name} and related{" "}
-                {top.category.toLowerCase()} searches.
+                Review recent recorded sales for {top.name} and other {top.category.toLowerCase()} products.
               </li>
               <li>
                 Explore clear product positioning for Cambodian cosmetics
@@ -229,13 +220,13 @@ export default function FullReportPreview({ report, onClose }) {
 
           <section className="report-page">
             <span className="eyebrow-label">
-              06 · Suggested Price Reference
+              06 · Recorded Price Reference
             </span>
-            <h2>Illustrative retail price guidance</h2>
+            <h2>Average recorded prices</h2>
             <div className="report-price-reference">
               <div>
                 <b>Product</b>
-                <b>Suggested price</b>
+                <b>Average price</b>
                 <b>Currency</b>
               </div>
               {ranked.map((product) => (
@@ -247,8 +238,7 @@ export default function FullReportPreview({ report, onClose }) {
               ))}
             </div>
             <p>
-              Suggested retail prices are illustrative guidance, not verified
-              supplier quotations or current market prices.
+              Prices are averages from available dataset records and may not match current store prices.
             </p>
           </section>
 
@@ -257,16 +247,13 @@ export default function FullReportPreview({ report, onClose }) {
             <h2>How to use this report responsibly</h2>
             <div className="final-report-answer">
               <p>
-                All trend scores, growth percentages, comparisons, and suggested
-                prices in this prototype are illustrative sample signals. They
-                do not represent actual sales, verified consumer demand, or
-                guaranteed purchasing behavior.
+                This report summarizes the records available in the selected dataset. It does not predict future sales or represent every customer.
               </p>
             </div>
             <ul>
-              <li>Search-interest signals may not become purchases.</li>
-              <li>Scores and rankings are deterministic demonstration data.</li>
-              <li>Suggested prices require local and supplier verification.</li>
+              <li>Sales records may not cover every product or shop.</li>
+              <li>Recent changes can be affected by incomplete data.</li>
+              <li>Check current local prices before making business decisions.</li>
               <li>
                 Customer preferences, competition, and regulations can change.
               </li>

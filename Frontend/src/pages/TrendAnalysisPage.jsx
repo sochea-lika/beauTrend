@@ -1,12 +1,15 @@
 ﻿import { Search, Sparkles } from "lucide-react"
 import { useEffect, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import DataDisclaimer from "../components/common/DataDisclaimer"
 import TrendLineChart from "../components/trends/TrendLineChart"
 import { apiGet, DATA_COUNTRIES } from "../services/api"
+import { addReportDraftProduct } from "../services/reportDraft"
 
 const colors = ["#3b1f3a", "#c47c68", "#597b70", "#a47b42", "#7b658f"]
 
 export default function TrendAnalysisPage() {
+  const navigate = useNavigate()
   const [category, setCategory] = useState("Skincare")
   const [country, setCountry] = useState("South Korea")
   const [categories, setCategories] = useState([])
@@ -151,25 +154,40 @@ export default function TrendAnalysisPage() {
                 aria-label="Search products to compare"
               />
             </label>
-          <div>
+          <div className="product-compare-picker__options">
             {visibleProducts.map((trend) => {
               const checked = selected.includes(trend.id)
               const disabled = !checked && selected.length === 5
               return (
-                <label
-                  className={checked ? "active" : ""}
-                  key={trend.id}
-                  aria-disabled={disabled}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    onChange={() => toggleProduct(trend.id)}
-                  />
-                  <span>{trend.name}</span>
-                  <b>{checked ? "Selected" : "Add"}</b>
-                </label>
+                <div className="product-compare-picker__option" key={trend.id}>
+                  <label
+                    className={checked ? "active" : ""}
+                    aria-disabled={disabled}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      onChange={() => toggleProduct(trend.id)}
+                    />
+                    <span>{trend.name}</span>
+                    <b>{checked ? "Selected" : "Compare"}</b>
+                  </label>
+                  <button
+                    className="product-compare-picker__report"
+                    type="button"
+                    onClick={() => {
+                      const reportDraft = addReportDraftProduct({
+                        name: trend.name,
+                        category,
+                        sourceCountry: country,
+                      })
+                      navigate("/reports", { state: { reportDraft } })
+                    }}
+                  >
+                    Add to report
+                  </button>
+                </div>
               )
             })}
             {!visibleProducts.length && <p className="product-compare-picker__empty">No products match your search.</p>}

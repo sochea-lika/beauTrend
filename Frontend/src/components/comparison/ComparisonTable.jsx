@@ -5,11 +5,11 @@
       <h2>Market Highlights</h2>
       <div className="market-highlight-row">
         <i>{leader.code}</i>
-        <div><span>Highest interest</span><strong>{leader.name}</strong><small>Relative interest index: {leader.score}/100</small></div>
+        <div><span>Most units sold</span><strong>{leader.name}</strong><small>{Number(leader.units_sold || 0).toLocaleString()} units in this period</small></div>
       </div>
       <div className="market-highlight-row">
         <i>{fastest.code}</i>
-        <div><span>Fastest growing</span><strong>{fastest.name}</strong><small>Interest increased {fastest.growth}% in this period</small></div>
+        <div><span>Largest recent increase</span><strong>{fastest.name}</strong><small>Recorded units sold changed {fastest.growth}% in this period</small></div>
       </div>
     </section>
   )

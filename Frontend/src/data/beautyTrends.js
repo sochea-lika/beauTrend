@@ -110,10 +110,9 @@ const cambodiaMeaning = {
 }
 
 export function formatTrendChange(trend) {
-  const amount = trend.change.replace(/[+-]/, "")
-  return `Search interest ${
-    trend.signal === "rising" ? "increased" : "decreased"
-  } ${amount} compared with the previous period.`
+  if (trend.growth == null) return trend.change || "Insufficient data"
+  const direction = trend.growth > 0 ? "increased" : trend.growth < 0 ? "decreased" : "did not change"
+  return `Recorded units sold ${direction}${trend.growth === 0 ? "" : ` by ${Math.abs(trend.growth)}%`} compared with the previous month.`
 }
 
 const marketNotes = {

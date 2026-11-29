@@ -1,5 +1,3 @@
-import { getMarketComparison } from "../data/marketComparison.js"
-
 function fileName(country, extension) {
   return `BeautyTrend-${country}-Trend-Opportunity-Report.${extension}`
 }
@@ -25,10 +23,10 @@ export async function exportPdf({
   ])
   const autoTable = autoTableModule.default
   const doc = new jsPDF()
-  const ranked = [...products].sort((a, b) => b.interest - a.interest)
+  const ranked = [...products].sort((a, b) => Number(b.units_sold || 0) - Number(a.units_sold || 0))
   const top = ranked[0]
   const fastestProduct = [...products].sort((a, b) => b.growth - a.growth)[0]
-  const marketRows = getMarketComparison(top.name, "Last 3 months")
+  const marketRows = top.marketRows || []
   const leader = [...marketRows].sort((a, b) => b.score - a.score)[0]
   const fastestMarket = [...marketRows].sort((a, b) => b.growth - a.growth)[0]
   const categories = [...new Set(products.map((product) => product.category))]
@@ -51,7 +49,7 @@ export async function exportPdf({
     doc.setFontSize(7)
     doc.setTextColor(120, 105, 114)
     doc.text(
-      "Illustrative sample signals and prices—not live sales, verified demand, or guaranteed outcomes.",
+      "Based on available dataset records. Past sales do not guarantee future demand.",
       14,
       289,
     )
@@ -83,7 +81,7 @@ export async function exportPdf({
   doc.setTextColor(75, 66, 71)
   doc.setFontSize(9)
   doc.text(
-    `This report highlights emerging cosmetic trends across selected Asian markets and identifies products that may present potential opportunities for ${country} cosmetics sellers. ${top.name} has the highest relative interest among the selected products.`,
+    `This report summarizes recorded sales for the selected products in ${country}. ${top.name} has the most recorded units among the selected products.`,
     14,
     145,
     { maxWidth: 180 },
@@ -99,9 +97,9 @@ export async function exportPdf({
         "Status",
         "Category",
         "Origin",
-        "Interest",
+        "Units sold",
         "Growth",
-        "Suggested price",
+        "Average price",
       ],
     ],
     body: ranked.map((product) => [
@@ -109,8 +107,8 @@ export async function exportPdf({
       product.trendStatus,
       product.category,
       product.origin,
-      `${product.interest}/100`,
-      `${product.growth > 0 ? "+" : ""}${product.growth}%`,
+      Number(product.units_sold || 0).toLocaleString(),
+      product.growth == null ? product.trendStatus : `${product.growth > 0 ? "+" : ""}${product.growth}%`,
       product.price,
     ]),
     styles: { fontSize: 7.5, cellPadding: 3 },
@@ -123,7 +121,7 @@ export async function exportPdf({
   doc.setTextColor(75, 66, 71)
   doc.setFontSize(8)
   doc.text(
-    "Illustrative relative interest index across seven sample periods.",
+    "Monthly recorded units, scaled to each product's highest month.",
     14,
     49,
   )
@@ -160,7 +158,7 @@ export async function exportPdf({
   doc.setTextColor(59, 31, 58)
   doc.setFontSize(10)
   doc.text(
-    `${top.name} has the highest current interest at ${top.interest}/100, while ${fastestProduct.name} shows the strongest sample growth.`,
+    `${top.name} has the most recorded units. ${fastestProduct.name} has the largest recent recorded change (${fastestProduct.growth == null ? fastestProduct.trendStatus : `${fastestProduct.growth > 0 ? "+" : ""}${fastestProduct.growth}%`}).`,
     19,
     198,
     { maxWidth: 170 },
@@ -170,13 +168,13 @@ export async function exportPdf({
   addPage("04 · Asian Market Comparison", 4)
   autoTable(doc, {
     startY: 48,
-    head: [["Rank", "Market", "Interest index", "Sample growth", "Status"]],
+    head: [["Rank", "Market", "Units sold", "Change %", "Status"]],
     body: [...marketRows]
       .sort((a, b) => b.score - a.score)
       .map((market, index) => [
         index + 1,
         market.name,
-        `${market.score}/100`,
+        Number(market.units_sold || 0).toLocaleString(),
         `+${market.growth}%`,
         market.status,
       ]),
@@ -191,7 +189,7 @@ export async function exportPdf({
   doc.setTextColor(59, 31, 58)
   doc.setFontSize(10)
   doc.text(
-    `${leader.name} has the highest relative interest, while ${fastestMarket.name} shows the fastest growth in this sample.`,
+    `${leader?.name || "No market"} has the most recorded units; ${fastestMarket?.name || "No market"} had the largest recent change.`,
     19,
     169,
     { maxWidth: 170 },
@@ -202,7 +200,7 @@ export async function exportPdf({
   doc.setFontSize(10)
   doc.setTextColor(65, 58, 62)
   const opportunities = [
-    `Monitor growing interest in ${top.name} and related ${top.category.toLowerCase()} searches.`,
+    `Review recorded sales for ${top.name} and other ${top.category.toLowerCase()} products.`,
     "Explore clear product positioning for Cambodian cosmetics customers.",
     "Start with a small assortment and compare customer feedback with local competitors.",
     "Validate supplier quality, regulations, and current retail prices before scaling.",
@@ -217,10 +215,10 @@ export async function exportPdf({
   })
   footer()
 
-  addPage("06 · Suggested Price Reference", 6)
+  addPage("06 · Recorded Price Reference", 6)
   autoTable(doc, {
     startY: 48,
-    head: [["Product", "Suggested retail price", "Currency"]],
+    head: [["Product", "Average recorded price", "Currency"]],
     body: ranked.map((product) => [product.name, product.price, "USD"]),
     styles: { fontSize: 8, cellPadding: 4 },
     headStyles: { fillColor: [91, 52, 81] },
@@ -229,7 +227,7 @@ export async function exportPdf({
   doc.setTextColor(75, 66, 71)
   doc.setFontSize(8)
   doc.text(
-    "Illustrative guidance only—not verified supplier quotations or current market prices.",
+    "Prices are averages from available dataset records and may not match current store prices.",
     14,
     doc.lastAutoTable.finalY + 13,
   )
@@ -241,19 +239,141 @@ export async function exportPdf({
   doc.setTextColor(65, 58, 62)
   doc.setFontSize(9)
   doc.text(
-    "All trend scores, growth percentages, comparisons, and suggested prices in this prototype are illustrative sample signals. They do not represent actual sales, verified consumer demand, or guaranteed purchasing behavior.",
+    "This report summarizes available dataset records. It does not predict future sales or represent every customer.",
     20,
     63,
     { maxWidth: 168 },
   )
   doc.text(
-    "• Search-interest signals may not become purchases.\n• Scores and rankings are deterministic demonstration data.\n• Suggested prices require local and supplier verification.\n• Customer preferences, competition, and regulations can change.",
+    "• Records may not cover every product or shop.\n• Recent changes can be affected by incomplete data.\n• Check local prices before making business decisions.\n• Customer preferences and competition can change.",
     18,
     119,
     { lineHeightFactor: 1.8 },
   )
   footer()
   doc.save(fileName(country, "pdf"))
+}
+
+export async function exportOnePagePdf(report) {
+  const [{ jsPDF }, autoTableModule] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ])
+  const autoTable = autoTableModule.default
+  const doc = new jsPDF({ format: "a4", unit: "mm" })
+  const products = [...report.products].sort((a, b) => Number(b.units_sold || 0) - Number(a.units_sold || 0))
+  const top = products[0]
+  const markets = top?.marketRows || []
+  const statusText = (product) => product.growth == null
+    ? product.trendStatus
+    : `${product.growth > 0 ? "+" : ""}${product.growth}%`
+
+  doc.setFillColor(59, 31, 58)
+  doc.rect(0, 0, 210, 25, "F")
+  doc.setTextColor(255, 255, 255)
+  doc.setFontSize(16)
+  doc.text("BeautyTrend", 12, 16)
+  doc.setFontSize(8)
+  doc.text("ONE-PAGE MARKET SUMMARY", 198, 15, { align: "right" })
+
+  doc.setTextColor(59, 31, 58)
+  doc.setFontSize(17)
+  doc.text(report.reportType || "Beauty Market Report", 12, 38)
+  doc.setTextColor(100, 90, 96)
+  doc.setFontSize(9)
+  doc.text(`${report.country} target market  |  ${report.reportPeriod}  |  Created ${report.generatedAt}`, 12, 45)
+
+  const cards = [
+    [`${products.length}`, "products selected"],
+    [top?.name || "-", "most units sold"],
+    [Number(top?.units_sold || 0).toLocaleString(), "units in source data"],
+  ]
+  cards.forEach(([value, label], index) => {
+    const x = 12 + index * 63
+    doc.setFillColor(250, 245, 247)
+    doc.roundedRect(x, 51, 59, 20, 2, 2, "F")
+    doc.setTextColor(59, 31, 58)
+    doc.setFontSize(10)
+    doc.text(String(value).slice(0, 28), x + 3, 59)
+    doc.setTextColor(120, 105, 114)
+    doc.setFontSize(7)
+    doc.text(label, x + 3, 66)
+  })
+
+  doc.setTextColor(59, 31, 58)
+  doc.setFontSize(10)
+  doc.text("Selected products", 12, 79)
+  autoTable(doc, {
+    startY: 82,
+    margin: { left: 12, right: 12 },
+    head: [["Product", "Category", "Source country", "Units sold", "Month change", "Avg. price"]],
+    body: products.map((product) => [
+      product.name,
+      product.category,
+      product.origin,
+      Number(product.units_sold || 0).toLocaleString(),
+      statusText(product),
+      product.price,
+    ]),
+    theme: "grid",
+    styles: { fontSize: 7, cellPadding: 2, overflow: "ellipsize" },
+    headStyles: { fillColor: [91, 52, 81] },
+    columnStyles: {
+      0: { cellWidth: 48 }, 1: { cellWidth: 30 }, 2: { cellWidth: 31 },
+      3: { cellWidth: 23, halign: "right" }, 4: { cellWidth: 32 }, 5: { cellWidth: 22 },
+    },
+  })
+
+  const chart = { x: 14, y: 139, width: 182, height: 42 }
+  doc.setTextColor(59, 31, 58)
+  doc.setFontSize(10)
+  doc.text("Monthly sales pattern", 12, 133)
+  doc.setDrawColor(232, 225, 220)
+  ;[25, 50, 75].forEach((value) => {
+    const y = chart.y + chart.height - (value / 100) * chart.height
+    doc.line(chart.x, y, chart.x + chart.width, y)
+  })
+  products.forEach((product, productIndex) => {
+    const color = chartColors[productIndex % chartColors.length]
+    doc.setDrawColor(...color)
+    const values = product.history || []
+    values.slice(1).forEach((value, pointIndex) => {
+      const previous = values[pointIndex]
+      const x1 = chart.x + (pointIndex / Math.max(1, values.length - 1)) * chart.width
+      const x2 = chart.x + ((pointIndex + 1) / Math.max(1, values.length - 1)) * chart.width
+      const y1 = chart.y + chart.height - (Number(previous || 0) / 100) * chart.height
+      const y2 = chart.y + chart.height - (Number(value || 0) / 100) * chart.height
+      doc.line(x1, y1, x2, y2)
+    })
+  })
+  doc.setTextColor(120, 105, 114)
+  doc.setFontSize(7)
+  doc.text("Lines are scaled to each product's highest month.", 12, 185)
+
+  doc.setTextColor(59, 31, 58)
+  doc.setFontSize(10)
+  doc.text(`${top?.name || "Product"} sales by country`, 12, 198)
+  autoTable(doc, {
+    startY: 201,
+    margin: { left: 12, right: 12 },
+    head: [["Country", "Units sold", "Change from previous month", "Records"]],
+    body: [...markets]
+      .sort((a, b) => Number(b.units_sold || 0) - Number(a.units_sold || 0))
+      .map((market) => [
+        market.name,
+        Number(market.units_sold || 0).toLocaleString(),
+        market.growth == null ? market.status : `${market.growth > 0 ? "+" : ""}${market.growth}%`,
+        Number(market.records || 0).toLocaleString(),
+      ]),
+    theme: "grid",
+    styles: { fontSize: 8, cellPadding: 2.5 },
+    headStyles: { fillColor: [91, 52, 81] },
+  })
+
+  doc.setTextColor(120, 105, 114)
+  doc.setFontSize(7)
+  doc.text("Based on available dataset records. Past sales do not guarantee future demand.", 12, 282)
+  doc.save(fileName(report.country, "pdf"))
 }
 
 function escapeCsv(value) {
@@ -270,17 +390,17 @@ export function buildCsv({ country, products, reportPeriod, generatedAt }) {
     "Category",
     "Origin",
     "Trend Status",
-    "Interest Score",
-    "Interest Change %",
+    "Units Sold",
+    "Units Change %",
     "Compared Country",
-    "Country Interest Index",
+    "Country Units Sold",
     "Country Growth %",
-    "Suggested Price Range",
+    "Average Recorded Price",
     "Currency",
     "Data Note",
   ]
   const rows = products.flatMap((product) =>
-    getMarketComparison(product.name, "Last 3 months").map((market) => [
+    (product.marketRows || []).map((market) => [
       reportPeriod,
       generatedAt,
       country,
@@ -288,14 +408,14 @@ export function buildCsv({ country, products, reportPeriod, generatedAt }) {
       product.category,
       product.origin,
       product.trendStatus,
-      product.interest,
+      product.units_sold,
       product.growth,
       market.name,
-      market.score,
+      market.units_sold,
       market.growth,
       product.price,
       "USD",
-      "Illustrative sample data; not verified demand or pricing.",
+      "Dataset records; past sales do not guarantee future demand.",
     ]),
   )
   return [headers, ...rows]

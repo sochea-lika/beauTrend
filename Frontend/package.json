@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "format": "oxfmt"
+    "format": "oxfmt",
+    "start": "serve -s dist -l $PORT"
   },
   "dependencies": {
     "jspdf": "^4.2.1",

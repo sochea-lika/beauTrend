@@ -16,11 +16,11 @@ export default function ReportPreviewCard({
         <h2>
           {country} {reportType}
         </h2>
-        <p>{count} products · Suggested prices included · Generated today</p>
+        <p>{count} products · One-page summary · Generated today</p>
       </div>
       <div className="report-actions">
         <button className="button button--outline" onClick={onPreview}>
-          <Eye size={16} /> View Full Report
+          <Eye size={16} /> View one-page report
         </button>
         <button
           className="button button--outline"

@@ -3,16 +3,19 @@
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  FileText,
+  Minus,
   MapPin,
   Search,
   Sparkles,
   X,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useLocation } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import DataDisclaimer from "../components/common/DataDisclaimer"
 import { formatTrendChange } from "../data/beautyTrends"
-import { apiGet } from "../services/api"
+import { apiGet, formatNumber } from "../services/api"
+import { addReportDraftProduct } from "../services/reportDraft"
 
 function Sparkline({ values, direction, large = false }) {
   const width = large ? 520 : 126
@@ -44,7 +47,12 @@ function Sparkline({ values, direction, large = false }) {
 }
 
 function SignalCard({ trend, onOpen }) {
-  const rising = trend.signal === "rising"
+  const ChangeIcon = trend.signal === "rising"
+    ? ArrowUpRight
+    : trend.signal === "cooling" ? ArrowDownRight : Minus
+  const changeDescription = trend.signal === "rising"
+    ? "more units than last month"
+    : trend.signal === "cooling" ? "fewer units than last month" : trend.change
   return (
     <button
       className="signal-card"
@@ -55,15 +63,15 @@ function SignalCard({ trend, onOpen }) {
         <span>{trend.category}</span>
         <strong>{trend.name}</strong>
         <small>
-          <MapPin size={11} /> Strongest in {trend.market}
+          <MapPin size={11} /> {trend.market} · {formatNumber(trend.unitsSold)} units sold
         </small>
       </div>
       <Sparkline values={trend.history} direction={trend.signal} />
       <div className={`signal-change signal-change--${trend.signal}`}>
-        {rising ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
+        <ChangeIcon size={16} />
         <strong>{trend.change}</strong>
         <small>
-          Interest {rising ? "increased" : "decreased"} vs previous period
+          {changeDescription}
         </small>
       </div>
       <span className="signal-card__open" aria-hidden="true">
@@ -73,9 +81,9 @@ function SignalCard({ trend, onOpen }) {
   )
 }
 
-function SignalPanel({ direction, trends, expanded, onToggle, onOpen }) {
+function SignalPanel({ direction, title, description, trends, expanded, onToggle, onOpen }) {
   const rising = direction === "rising"
-  const Icon = rising ? ArrowUpRight : ArrowDownRight
+  const Icon = rising ? Sparkles : ArrowDownRight
   const visible = expanded ? trends : trends.slice(0, 4)
 
   return (
@@ -85,15 +93,11 @@ function SignalPanel({ direction, trends, expanded, onToggle, onOpen }) {
           <Icon size={21} />
         </div>
         <div>
-          <span>{rising ? "Momentum building" : "Attention easing"}</span>
-          <h2>{rising ? "Rising trends" : "Cooling trends"}</h2>
-          <p>
-            {rising
-              ? "Beauty searches gaining the most attention."
-              : "Popular searches showing softer recent interest."}
-          </p>
+          <span>{rising ? "Ranked by sales" : "Monthly change"}</span>
+          <h2>{title}</h2>
+          <p>{description}</p>
         </div>
-        <b>{trends.length} signals</b>
+        <b>{trends.length} products</b>
       </header>
       <div className="signal-list">
         {visible.map((trend) => (
@@ -102,7 +106,7 @@ function SignalPanel({ direction, trends, expanded, onToggle, onOpen }) {
       </div>
       {trends.length > 4 && (
         <button className="signal-panel__more" onClick={onToggle}>
-          {expanded ? "Show fewer" : `See all ${trends.length} signals`}
+          {expanded ? "Show fewer" : `See all ${trends.length} products`}
           <ChevronRight size={15} />
         </button>
       )}
@@ -110,7 +114,7 @@ function SignalPanel({ direction, trends, expanded, onToggle, onOpen }) {
   )
 }
 
-function TrendModal({ trend, onClose }) {
+function TrendModal({ trend, onClose, onCreateReport }) {
   const closeRef = useRef(null)
 
   useEffect(() => {
@@ -127,6 +131,9 @@ function TrendModal({ trend, onClose }) {
 
   if (!trend) return null
   const rising = trend.signal === "rising"
+  const cooling = trend.signal === "cooling"
+  const ChangeIcon = rising ? ArrowUpRight : cooling ? ArrowDownRight : Minus
+  const changeTitle = rising ? "Units sold increased" : cooling ? "Units sold decreased" : trend.change
 
   return (
     <div className="trend-modal-backdrop" onMouseDown={onClose}>
@@ -140,7 +147,7 @@ function TrendModal({ trend, onClose }) {
         <header>
           <div>
             <span className="eyebrow-label">
-              {trend.category} · Search trend
+              {trend.category} · Product trend
             </span>
             <h2 id="trend-modal-title">{trend.name}</h2>
           </div>
@@ -157,53 +164,49 @@ function TrendModal({ trend, onClose }) {
           <div
             className={`trend-modal__metric trend-modal__metric--${trend.signal}`}
           >
-            {rising ? <ArrowUpRight size={22} /> : <ArrowDownRight size={22} />}
+            <ChangeIcon size={22} />
             <strong>{trend.change}</strong>
-            <span>{rising ? "Rising trend" : "Cooling trend"}</span>
+            <span>{changeTitle}</span>
             <small>{formatTrendChange(trend)}</small>
           </div>
           <div>
-            <span>Trend score</span>
+            <span>Sales score</span>
             <strong>{trend.score}/100</strong>
-            <small>Illustrative relative interest</small>
+            <small>Compared with the other countries shown</small>
           </div>
           <div>
-            <span>Leading market</span>
+            <span>Country with most units sold</span>
             <strong>{trend.market}</strong>
-            <small>Among tracked Asian markets</small>
+            <small>in this dataset</small>
           </div>
         </div>
         <div className="trend-modal__chart">
           <div>
-            <span className="eyebrow-label">9-week direction</span>
-            <strong>Search attention over time</strong>
+            <span className="eyebrow-label">Last 9 months</span>
+            <strong>Recorded sales over time</strong>
           </div>
           <Sparkline values={trend.history} direction={trend.signal} large />
         </div>
         <div className="trend-modal__grid">
           <div>
             <h3>
-              {rising
-                ? "Countries where interest is growing"
-                : "Countries where interest is easing"}
+              {cooling ? "Countries with fewer units sold" : "Country comparison"}
             </h3>
-            {[...trend.countryGrowth]
-              .sort((a, b) => b.growth - a.growth)
-              .map(({ country, score, growth }) => (
+            {[...(trend.countryGrowth || [])]
+              .sort((a, b) => (b.growth ?? -Infinity) - (a.growth ?? -Infinity))
+              .map(({ country, score, growth, change }) => (
                 <div className="market-score" key={country}>
                   <span>{country}</span>
                   <i>
                     <b style={{ width: `${score}%` }} />
                   </i>
                   <strong>
-                    {growth > 0 ? "+" : ""}
-                    {growth}%
+                    {growth == null ? change : `${growth > 0 ? "+" : ""}${growth}%`}
                   </strong>
                 </div>
               ))}
             <small className="market-score-note">
-              Bars show relative interest; percentages show illustrative period
-              change.
+              Bars compare recorded units; percentages show the change from the previous month.
             </small>
           </div>
           <aside>
@@ -211,7 +214,7 @@ function TrendModal({ trend, onClose }) {
             <h3>Why this trend matters</h3>
             <p>{trend.whyItMatters}</p>
             <div className="cambodia-modal-opportunity">
-              <strong>Potential for Cambodian sellers</strong>
+              <strong>For Cambodian sellers</strong>
               <p>{trend.cambodiaOpportunity}</p>
             </div>
             <small>
@@ -220,6 +223,12 @@ function TrendModal({ trend, onClose }) {
             </small>
           </aside>
         </div>
+        <button
+          className="button button--primary"
+          onClick={() => onCreateReport(trend)}
+        >
+          <FileText size={16} /> Add to report
+        </button>
       </section>
     </div>
   )
@@ -227,6 +236,7 @@ function TrendModal({ trend, onClose }) {
 
 export default function DashboardPage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const [category, setCategory] = useState("All trends")
   const [categorySearch, setCategorySearch] = useState("")
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false)
@@ -288,10 +298,12 @@ export default function DashboardPage() {
     )
   }, [category, query, cosmeticTrends])
 
-  const rising = filtered.filter((trend) => trend.signal === "rising")
-  const cooling = filtered.filter((trend) => trend.signal === "cooling")
+  const popular = [...filtered].sort((a, b) =>
+    Number(b.unitsSold || 0) - Number(a.unitsSold || 0) || a.name.localeCompare(b.name),
+  )
+  const cooling = popular.filter((trend) => trend.signal === "cooling")
   const cambodiaTrends = categoryRows.slice(0, 4)
-    .map((item) => cosmeticTrends.find((trend) => trend.category === item.category && trend.signal === "rising"))
+    .map((item) => popular.find((trend) => trend.category === item.category))
     .filter(Boolean)
   const openTrend = (trend, trigger) => {
     triggerRef.current = trigger
@@ -312,17 +324,16 @@ export default function DashboardPage() {
     <div className="page-stack trend-dashboard">
       <section className="trend-dashboard__intro">
         <div>
-          <span className="eyebrow-label">Cosmetic trend tracker</span>
-          <h2>See what beauty shoppers are searching for now.</h2>
+          <span className="eyebrow-label">Beauty product trends</span>
+          <h2>See which beauty products have the highest recorded sales.</h2>
           <p>
-            Track early signals across 72 curated cosmetic queries in four
-            regional markets, with a Cambodia opportunity lens.
+            Browse recorded beauty product sales across four countries. Use the results to decide what you may want to explore with customers in Cambodia.
           </p>
         </div>
         <span className="trend-dashboard__updated">
           <i />
           <span>
-            <strong>Sample data</strong>
+            <strong>Dataset records</strong>
             Last updated: {sampleDataUpdated}
           </span>
         </span>
@@ -408,7 +419,9 @@ export default function DashboardPage() {
         <div className="signal-grid">
           <SignalPanel
             direction="rising"
-            trends={rising}
+            title="Most popular products"
+            description="Ranked by recorded units sold. The change is shown where last-month data is available."
+            trends={popular}
             expanded={expanded.rising}
             onToggle={() =>
               setExpanded((current) => ({
@@ -420,6 +433,8 @@ export default function DashboardPage() {
           />
           <SignalPanel
             direction="cooling"
+            title="Products with fewer sales"
+            description="These products had fewer units sold than in the previous month."
             trends={cooling}
             expanded={expanded.cooling}
             onToggle={() =>
@@ -434,7 +449,7 @@ export default function DashboardPage() {
       ) : (
         <section className="trend-empty surface">
           <Search size={25} />
-          <h2>No trend signals found</h2>
+            <h2>No matching products found</h2>
           <p>Try a broader search or choose another category.</p>
           <button
             className="button button--outline"
@@ -451,11 +466,10 @@ export default function DashboardPage() {
       <section className="market-discovery surface">
         <div className="section-heading">
           <div>
-            <span className="eyebrow-label">Cambodia opportunity watch</span>
-            <h2>Asian beauty trends with potential in Cambodia.</h2>
+            <span className="eyebrow-label">Ideas for Cambodia</span>
+            <h2>Beauty products Cambodian customers may like.</h2>
             <p>
-              A small selection of rising Asian signals worth validating with
-              Cambodian customers—not a full market comparison.
+              A few popular products in the dataset. Check local demand with Cambodian customers.
             </p>
           </div>
         </div>
@@ -469,7 +483,7 @@ export default function DashboardPage() {
               <span>0{index + 1}</span>
               <div>
                 <small>
-                  {trend.category} · Signal led by {trend.market}
+                  {trend.category} · Most units sold in {trend.market}
                 </small>
                 <strong>{trend.name}</strong>
                 <p>{trend.cambodiaOpportunity}</p>
@@ -482,10 +496,20 @@ export default function DashboardPage() {
       </section>
 
       <DataDisclaimer>
-        Trend scores and changes are illustrative sample data for product
-        exploration. They do not represent confirmed sales or guaranteed demand.
+        The dashboard summarizes sales records available in the dataset. Past sales do not guarantee future demand.
       </DataDisclaimer>
-      <TrendModal trend={selectedTrend} onClose={closeTrend} />
+      <TrendModal
+        trend={selectedTrend}
+        onClose={closeTrend}
+        onCreateReport={(trend) => {
+          const reportDraft = addReportDraftProduct({
+            name: trend.name,
+            category: trend.category,
+            sourceCountry: trend.country,
+          })
+          navigate("/reports", { state: { reportDraft } })
+        }}
+      />
     </div>
   )
 }
