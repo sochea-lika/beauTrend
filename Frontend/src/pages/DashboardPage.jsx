@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import DataDisclaimer from "../components/common/DataDisclaimer"
+import ProductBrowserModal from "../components/dashboard/ProductBrowserModal"
 import { formatTrendChange } from "../data/beautyTrends"
 import { useAuth } from "../context/AuthContext"
 import { apiGet, formatNumber } from "../services/api"
@@ -82,10 +83,10 @@ function SignalCard({ trend, onOpen }) {
   )
 }
 
-function SignalPanel({ direction, title, description, trends, expanded, onToggle, onOpen }) {
+function SignalPanel({ direction, title, description, trends, onViewAll, onOpen }) {
   const rising = direction === "rising"
   const Icon = rising ? Sparkles : ArrowDownRight
-  const visible = expanded ? trends : trends.slice(0, 4)
+  const visible = trends.slice(0, 4)
 
   return (
     <section className={`signal-panel signal-panel--${direction}`}>
@@ -106,8 +107,8 @@ function SignalPanel({ direction, title, description, trends, expanded, onToggle
         ))}
       </div>
       {trends.length > 4 && (
-        <button className="signal-panel__more" onClick={onToggle}>
-          {expanded ? "Show fewer" : `See all ${trends.length} products`}
+        <button className="signal-panel__more" onClick={onViewAll}>
+          View all {trends.length} products
           <ChevronRight size={15} />
         </button>
       )}
@@ -245,7 +246,8 @@ export default function DashboardPage() {
   const [query, setQuery] = useState("")
   const [selectedTrend, setSelectedTrend] = useState(null)
   const triggerRef = useRef(null)
-  const [expanded, setExpanded] = useState({ rising: false, cooling: false })
+  const [browserMode, setBrowserMode] = useState(null)
+  const [hiddenIds, setHiddenIds] = useState(() => new Set())
   const [cosmeticTrends, setCosmeticTrends] = useState([])
   const [categoryRows, setCategoryRows] = useState([])
   const [trendTotal, setTrendTotal] = useState(0)
@@ -273,7 +275,7 @@ export default function DashboardPage() {
   useEffect(() => {
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      apiGet("/api/trends", { category: category === "All trends" ? "" : category, search: query, limit: 500 }, { signal: controller.signal })
+      apiGet("/api/trends", { category: category === "All trends" ? "" : category, search: query, limit: 1000 }, { signal: controller.signal })
         .then((trendResult) => {
           setCosmeticTrends(trendResult.trends || [])
           setTrendTotal(trendResult.count || 0)
@@ -300,10 +302,12 @@ export default function DashboardPage() {
     )
   }, [category, query, cosmeticTrends])
 
-  const popular = [...filtered].sort((a, b) =>
+  const popularAll = [...filtered].sort((a, b) =>
     Number(b.unitsSold || 0) - Number(a.unitsSold || 0) || a.name.localeCompare(b.name),
   )
-  const cooling = popular.filter((trend) => trend.signal === "cooling")
+  const coolingAll = popularAll.filter((trend) => trend.signal === "cooling")
+  const popular = popularAll.filter((trend) => !hiddenIds.has(trend.id))
+  const cooling = coolingAll.filter((trend) => !hiddenIds.has(trend.id))
   const cambodiaTrends = categoryRows.slice(0, 4)
     .map((item) => popular.find((trend) => trend.category === item.category))
     .filter(Boolean)
@@ -319,7 +323,7 @@ export default function DashboardPage() {
 
   const selectCategory = (nextCategory) => {
     setCategory(nextCategory)
-    setExpanded({ rising: false, cooling: false })
+    setBrowserMode(null)
   }
 
   return (
@@ -417,20 +421,14 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {filtered.length ? (
+      {popular.length || cooling.length ? (
         <div className="signal-grid">
           <SignalPanel
             direction="rising"
             title="Most popular products"
             description="Ranked by recorded units sold."
             trends={popular}
-            expanded={expanded.rising}
-            onToggle={() =>
-              setExpanded((current) => ({
-                ...current,
-                rising: !current.rising,
-              }))
-            }
+            onViewAll={() => setBrowserMode("rising")}
             onOpen={openTrend}
           />
           <SignalPanel
@@ -438,29 +436,31 @@ export default function DashboardPage() {
             title="Products with fewer sales"
             description="These products had fewer units sold than in the previous month."
             trends={cooling}
-            expanded={expanded.cooling}
-            onToggle={() =>
-              setExpanded((current) => ({
-                ...current,
-                cooling: !current.cooling,
-              }))
-            }
+            onViewAll={() => setBrowserMode("cooling")}
             onOpen={openTrend}
           />
         </div>
       ) : (
         <section className="trend-empty surface">
           <Search size={25} />
-            <h2>No matching products found</h2>
-          <p>Try a broader search or choose another category.</p>
+          <h2>{hiddenIds.size ? "All products are hidden" : "No matching products found"}</h2>
+          <p>
+            {hiddenIds.size
+              ? "Restore them from the product list to see them on this dashboard again."
+              : "Try a broader search or choose another category."}
+          </p>
           <button
             className="button button--outline"
             onClick={() => {
-              setQuery("")
-              setCategory("All trends")
+              if (hiddenIds.size) {
+                setHiddenIds(new Set())
+              } else {
+                setQuery("")
+                setCategory("All trends")
+              }
             }}
           >
-            Clear filters
+            {hiddenIds.size ? "Restore hidden products" : "Clear filters"}
           </button>
         </section>
       )}
@@ -500,6 +500,16 @@ export default function DashboardPage() {
       <DataDisclaimer>
         The dashboard summarizes sales records available in the dataset. Past sales do not guarantee future demand.
       </DataDisclaimer>
+      <ProductBrowserModal
+        mode={browserMode}
+        trends={browserMode === "cooling" ? cooling : popular}
+        hiddenCount={hiddenIds.size}
+        detailOpen={Boolean(selectedTrend)}
+        onClose={() => setBrowserMode(null)}
+        onOpenTrend={openTrend}
+        onHide={(trend) => setHiddenIds((current) => new Set(current).add(trend.id))}
+        onRestoreAll={() => setHiddenIds(new Set())}
+      />
       <TrendModal
         trend={selectedTrend}
         onClose={closeTrend}
