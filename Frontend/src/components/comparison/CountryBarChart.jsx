@@ -9,9 +9,9 @@ export default function CountryBarChart({ markets, category, time, leader }) {
       <div className="section-heading">
         <div>
           <span className="eyebrow-label">Category momentum · {time}</span>
-          <h2>Sales index for {category} products by country</h2>
+          <h2>Sales percentage for {category} products by country</h2>
           <p>
-            Each market is indexed to its own first month in this period (=100), so countries with different dataset sizes can be compared fairly.
+            Each market is shown as a percentage of its own first month in this period (=100%), so countries with different dataset sizes can be compared fairly.
           </p>
         </div>
       </div>
@@ -23,12 +23,12 @@ export default function CountryBarChart({ markets, category, time, leader }) {
               <div className="country-bar-label-copy">
                 <strong>{market.name}</strong>
                 {market.name === leader
-                  ? <small>Highest index</small>
+                  ? <small>Highest percentage</small>
                   : <small>{formatNumber(market.units_sold)} units</small>}
               </div>
             </div>
             <span><i style={{ width: (Number(market.index || 0) / scaleMax) * 100 + "%" }} /></span>
-            <b>{formatNumber(market.index || 0)} index</b>
+            <b>{formatNumber(market.index || 0)}%</b>
           </div>
         ))}
       </div>

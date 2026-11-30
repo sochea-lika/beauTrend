@@ -78,7 +78,7 @@ export default function MarketComparisonPage() {
         </>
       )}
       <DataDisclaimer>
-        The index compares each country’s latest month with its own first month in the selected period (=100). It measures relative change in recorded sales, not the size of each country or every customer’s interest.
+        The percentage compares each country’s latest month with its own first month in the selected period (=100%). It measures relative change in recorded sales, not the size of each country or every customer’s interest.
       </DataDisclaimer>
     </div>
   )
