@@ -12,13 +12,13 @@ export default function ComparisonHighlights({ markets, leader, fastest }) {
             <div>
               <strong>{market.name}</strong>
               <small>
-                {formatNumber(market.units_sold)} units in this period
+                Index {formatNumber(market.index || 0)} · {formatNumber(market.units_sold)} units
                 {market.name === fastest.name && market.growth != null
                   ? ` · Recent change ${market.growth > 0 ? "+" : ""}${market.growth}%`
                   : ""}
               </small>
             </div>
-            {market.name === leader.name && <b>Most units</b>}
+            {market.name === leader.name && <b>Highest index</b>}
           </div>
         ))}
       </div>

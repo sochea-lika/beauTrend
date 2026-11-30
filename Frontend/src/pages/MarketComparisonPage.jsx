@@ -50,7 +50,7 @@ export default function MarketComparisonPage() {
   }, [category, time])
 
   const visible = useMemo(() => marketData.filter((market) => selected.includes(market.name)), [marketData, selected])
-  const leader = [...visible].sort((a, b) => b.score - a.score)[0]
+  const leader = [...visible].sort((a, b) => Number(b.index || 0) - Number(a.index || 0))[0]
   const fastest = [...visible].sort((a, b) => b.growth - a.growth)[0]
   const toggle = (name) => {
     if (selected.includes(name) && selected.length === 1) return
@@ -78,7 +78,7 @@ export default function MarketComparisonPage() {
         </>
       )}
       <DataDisclaimer>
-        These totals come from the selected category in the dataset. They describe recorded sales units, not the size of each country or every customer’s interest.
+        The index compares each country’s latest month with its own first month in the selected period (=100). It measures relative change in recorded sales, not the size of each country or every customer’s interest.
       </DataDisclaimer>
     </div>
   )

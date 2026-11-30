@@ -1173,14 +1173,19 @@ def db_market_comparison(query):
         grouped=by_country.get(country,[])
         if not grouped:
             markets.append({"name":country,"code":country_code(country),"units_sold":0,"records":0,
-                            "average_price":None,"growth":0,"score":0})
+                            "average_price":None,"growth":0,"score":0,
+                            "index":0,"baseline_units":0,"latest_units":0})
             continue
         latest=max(row[1] for row in grouped)
         cutoff_year,cutoff_month=month_shift(latest.year,latest.month,-(months-1))
         included=[row for row in grouped if (row[1].year,row[1].month)>=(cutoff_year,cutoff_month)]
         monthly={(row[1].year,row[1].month):float(row[2]) for row in included}
-        last=max(monthly)
-        growth=growth_percent(monthly[last],monthly.get(previous_month(*last),0))
+        ordered=sorted(monthly)
+        last=ordered[-1]
+        baseline_value=monthly[ordered[0]]
+        latest_value=monthly[last]
+        market_index=round(latest_value/baseline_value*100) if baseline_value else 0
+        growth=growth_percent(latest_value,monthly.get(previous_month(*last),0))
         price_count=sum(int(row[5]) for row in included)
         price_total=sum(float(row[4] or 0) for row in included)
         markets.append({
@@ -1189,6 +1194,7 @@ def db_market_comparison(query):
             "records":sum(int(row[3]) for row in included),
             "average_price":round_num(price_total/price_count) if price_count else None,
             "growth":growth,"score":0,
+            "index":market_index,"baseline_units":round_num(baseline_value),"latest_units":round_num(latest_value),
         })
     maximum=max((row["units_sold"] or 0 for row in markets),default=0)
     for market in markets:
@@ -1599,7 +1605,8 @@ def market_comparison(query):
     for country in ([country_filter] if country_filter else FILES.keys()):
         country_rows = [row for row in all_rows if row["country"] == country]
         if not country_rows:
-            markets.append({"name": country, "code": country_code(country), "units_sold": 0, "records": 0, "average_price": None, "growth": 0, "score": 0})
+            markets.append({"name": country, "code": country_code(country), "units_sold": 0, "records": 0, "average_price": None, "growth": 0, "score": 0,
+                            "index": 0, "baseline_units": 0, "latest_units": 0})
             continue
         latest = max(row["date"] for row in country_rows)
         cutoff = month_shift(latest.year, latest.month, -(months - 1))
@@ -1609,11 +1616,16 @@ def market_comparison(query):
             key = (row["date"].year, row["date"].month)
             monthly[key]["records"] += 1
             monthly[key]["units"] += row["units_sold"] or 0
-        last_key = max(monthly) if monthly else (latest.year, latest.month)
+        ordered = sorted(monthly)
+        last_key = ordered[-1] if ordered else (latest.year, latest.month)
+        baseline_value = monthly[ordered[0]]["units"] if ordered else 0
+        latest_value = monthly[last_key]["units"] if ordered else 0
+        market_index = round(latest_value / baseline_value * 100) if baseline_value else 0
         prev_key = previous_month(*last_key)
-        growth = growth_percent(monthly.get(last_key, {}).get("units", 0), monthly.get(prev_key, {}).get("units", 0))
+        growth = growth_percent(latest_value, monthly.get(prev_key, {}).get("units", 0))
         prices = [row["price"] for row in included if row["price"] is not None]
-        markets.append({"name": country, "code": country_code(country), "units_sold": sum(row["units_sold"] or 0 for row in included), "records": len(included), "average_price": round_num(sum(prices) / len(prices)) if prices else None, "growth": growth, "score": 0})
+        markets.append({"name": country, "code": country_code(country), "units_sold": sum(row["units_sold"] or 0 for row in included), "records": len(included), "average_price": round_num(sum(prices) / len(prices)) if prices else None, "growth": growth, "score": 0,
+                        "index": market_index, "baseline_units": round_num(baseline_value), "latest_units": round_num(latest_value)})
     max_units = max((market["units_sold"] for market in markets), default=0)
     for market in markets:
         market["score"] = round(market["units_sold"] / max_units * 100) if max_units else 0

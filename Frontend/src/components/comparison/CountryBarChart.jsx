@@ -1,14 +1,17 @@
 import { formatNumber } from "../../services/api"
 
 export default function CountryBarChart({ markets, category, time, leader }) {
+  const indexes = markets.map((market) => Number(market.index || 0))
+  const scaleMax = Math.max(100, ...indexes)
+
   return (
     <section className="surface country-bars-card">
       <div className="section-heading">
         <div>
-          <span className="eyebrow-label">Category sales · {time}</span>
-          <h2>Sales for {category} products by country</h2>
+          <span className="eyebrow-label">Category momentum · {time}</span>
+          <h2>Sales index for {category} products by country</h2>
           <p>
-            Bars compare recorded units sold. The country with the most units is shown as 100; the other bars are scaled against it.
+            Each market is indexed to its own first month in this period (=100), so countries with different dataset sizes can be compared fairly.
           </p>
         </div>
       </div>
@@ -19,11 +22,13 @@ export default function CountryBarChart({ markets, category, time, leader }) {
               <i>{market.code}</i>
               <div className="country-bar-label-copy">
                 <strong>{market.name}</strong>
-                {market.name === leader && <small>Most units recorded</small>}
+                {market.name === leader
+                  ? <small>Highest index</small>
+                  : <small>{formatNumber(market.units_sold)} units</small>}
               </div>
             </div>
-            <span><i style={{ width: market.score + "%" }} /></span>
-            <b>{formatNumber(market.units_sold)} units</b>
+            <span><i style={{ width: (Number(market.index || 0) / scaleMax) * 100 + "%" }} /></span>
+            <b>{formatNumber(market.index || 0)} index</b>
           </div>
         ))}
       </div>
